@@ -1,0 +1,79 @@
+namespace calcapp
+
+/// What can go wrong while evaluating a line.
+@derive(Copy, Eq, Show)
+pub enum CalcError { BadInput, DivideByZero }
+
+struct Parser { src: str, pos: u64 }
+
+/// The next non-space byte, or 0 at the end of the line.
+fn Parser.peek(mut p: Parser) -> u8 {
+    for _ in p.pos..p.src.len() {
+        if p.src.byte(p.pos) != ' ' { break }
+        p.pos = p.pos + 1
+    }
+    if p.pos < p.src.len() { p.src.byte(p.pos) } else { 0 }
+}
+
+/// Consumes `c` if it comes next.
+fn Parser.eat(mut p: Parser, c: u32) -> bool {
+    if p.peek() != c.to_u8() { return false }
+    p.pos = p.pos + 1
+    true
+}
+
+/// expression = term (("+" | "-") term)*
+fn Parser.expression(mut p: Parser) -> f64 fails { CalcError } {
+    let value = p.term()?
+    loop {
+        if p.eat('+') { value = value + p.term()? }
+        else if p.eat('-') { value = value - p.term()? }
+        else { break value }
+    }
+}
+
+/// term = factor (("*" | "/") factor)*
+fn Parser.term(mut p: Parser) -> f64 fails { CalcError } {
+    let value = p.factor()?
+    loop {
+        if p.eat('*') { value = value * p.factor()? }
+        else if p.eat('/') {
+            let divisor = p.factor()?
+            if divisor == 0.0 { fail CalcError.DivideByZero }
+            value = value / divisor
+        }
+        else { break value }
+    }
+}
+
+/// factor = "-" factor | "(" expression ")" | number
+fn Parser.factor(mut p: Parser) -> f64 fails { CalcError } {
+    if p.eat('-') { return 0.0 - p.factor()? }
+    if p.eat('(') {
+        let value = p.expression()?
+        if !p.eat(')') { fail CalcError.BadInput }
+        return value
+    }
+    p.number()?
+}
+
+fn Parser.number(mut p: Parser) -> f64 fails { CalcError } {
+    let _ = p.peek()
+    let start = p.pos
+    for _ in start..p.src.len() {
+        let c = p.src.byte(p.pos)
+        let digit = c >= '0' && c <= '9'
+        if !digit && c != '.' { break }
+        p.pos = p.pos + 1
+    }
+    try { std.num.parse_f64(p.src[start..p.pos])? }
+    catch { std.Malformed { .. } => fail CalcError.BadInput }
+}
+
+pub fn evaluate(line: str) -> f64 fails { CalcError } {
+    let p = Parser { src: line.clone(), pos: 0 }
+    let value = p.expression()?
+    let _ = p.peek()
+    if p.pos < p.src.len() { fail CalcError.BadInput }
+    value
+}

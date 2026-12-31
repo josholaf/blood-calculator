@@ -1,0 +1,67 @@
+name: Build Windows EXE
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Calculator.exe (windows-x64)
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install LLVM
+        shell: pwsh
+        run: |
+          winget install --id LLVM.LLVM --accept-package-agreements --accept-source-agreements --disable-interactivity
+          $llvm = "C:\Program Files\LLVM\bin"
+          if (Test-Path $llvm) {
+            echo "$llvm" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          }
+
+      - name: Install Blood
+        shell: pwsh
+        run: |
+          $install = Join-Path $env:RUNNER_TEMP "install-blood.ps1"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1" -OutFile $install
+          # NoPathUpdate keeps the job isolated; we put bin on PATH ourselves.
+          pwsh -File $install -Version latest -NoPathUpdate -SkipDoctor
+          $bin = Join-Path $env:LOCALAPPDATA "Programs\Blood\bin"
+          if (-not (Test-Path (Join-Path $bin "blood.exe"))) {
+            $bin = Join-Path $env:LOCALAPPDATA "Blood\bin"
+          }
+          if (-not (Test-Path (Join-Path $bin "blood.exe"))) {
+            Get-ChildItem -Path $env:LOCALAPPDATA -Recurse -Filter blood.exe -ErrorAction SilentlyContinue |
+              Select-Object -First 5 FullName
+            throw "blood.exe not found after install"
+          }
+          echo $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          & (Join-Path $bin "blood.exe") --version
+
+      - name: Lock packages
+        shell: pwsh
+        run: blood pkg lock
+
+      - name: Test
+        shell: pwsh
+        run: blood test
+
+      - name: Build Calculator.exe
+        shell: pwsh
+        run: blood build -o Calculator.exe
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Calculator-windows-x64
+          path: Calculator.exe
+          if-no-files-found: error

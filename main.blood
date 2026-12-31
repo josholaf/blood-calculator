@@ -1,0 +1,75 @@
+namespace calcapp
+
+pub const ROWS: [[str; 4]; 5] = [
+    ["C", "(", ")", "⌫"],
+    ["7", "8", "9", "/"],
+    ["4", "5", "6", "*"],
+    ["1", "2", "3", "-"],
+    ["0", ".", "=", "+"],
+]
+
+@derive(Copy, Eq)
+pub enum Msg { Press { row: u64, col: u64 } }
+
+pub struct State {
+    pub entry: str
+    pub result: str
+}
+
+/// Applies one button press to the screen.
+pub fn press(mut s: State, key: str) {
+    if key == "C" {
+        s.entry = ""
+        s.result = ""
+    } else if key == "⌫" {
+        if !s.entry.is_empty() { s.entry = s.entry[0..s.entry.len() - 1].clone() }
+    } else if key == "=" {
+        s.result = try { "= ${evaluate(s.entry)?}" }
+        catch {
+            CalcError.DivideByZero => "Cannot divide by zero",
+            CalcError.BadInput => "Invalid expression",
+        }
+    } else {
+        s.entry.push(key)
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let t = ui.Theme.dark()
+    let root = v.style(ui.Style { bg: .Some(t.bg), pad: ui.Insets.all(16.0) })
+    let big = v.style(ui.Style { font: ui.Font.sized(28.0, ui.FACE_SEMIBOLD) })
+    let small = v.style(ui.Style { color: .Some(t.muted) })
+    let key = ui.kit.ButtonStyle { kind: .Primary, size: .Lg, radius: 10.0, fill: true }
+    v.col("root", ui.Box { h: .Fill, gap: 10.0, style: root }) { mut v =>
+        v.text("entry", if s.entry.is_empty() { "0" } else { s.entry }, big)
+        v.text("result", s.result, small)
+        for r in 0..5u64 {
+            v.row(ROWS[r][0], ui.Box { gap: 10.0 }) { mut v =>
+                for c in 0..4u64 {
+                    ui.kit.button(mut v, ROWS[r][c], ROWS[r][c], key, .Dark, .Press { row: r, col: c })
+                }
+            }
+        }
+    }
+}
+
+pub fn on(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    match msg { .Press { row, col } => press(mut s, ROWS[row][col]) }
+    move cmds
+}
+
+pub fn main() -> u8 {
+    provide { ui.WindowHost } {
+        ui.run("Calculator", 340.0, 440.0, State { entry: "", result: "" }, draw, on)
+    }
+}
+
+test "buttons calculate" {
+    let s = State { entry: "", result: "" }
+    for key in ["2", "+", "3", "*", "4", "="] { press(mut s, key) }
+    assert s.result == "= 14.0"
+    press(mut s, "⌫")
+    assert s.entry == "2+3*"
+    press(mut s, "C")
+    assert s.entry.is_empty()
+}
